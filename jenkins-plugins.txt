@@ -1,0 +1,10 @@
+# Install through Manage Jenkins > Plugins (plus automatically resolved dependencies)
+workflow-aggregator
+pipeline-model-definition
+pipeline-stage-view
+git
+ssh-slaves
+ssh-credentials
+credentials-binding
+timestamper
+# Optional: github (webhooks require network access), configuration-as-code (advanced)

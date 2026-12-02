@@ -1,0 +1,50 @@
+pipeline {
+  agent { label 'worldtime-agent' }
+  options {
+    disableConcurrentBuilds()
+    timestamps()
+    timeout(time: 45, unit: 'MINUTES')
+    skipDefaultCheckout(true)
+    buildDiscarder(logRotator(numToKeepStr: '10'))
+  }
+  parameters {
+    string(name: 'REGION', defaultValue: 'eu-west-2', description: 'Terraform region')
+    string(name: 'CLUSTER_NAME', defaultValue: 'worldtime', description: 'Terraform cluster_name output')
+    string(name: 'APPLICATION_URL', defaultValue: '', description: 'Terraform app_url output (including scheme)')
+    booleanParam(name: 'DEPLOY', defaultValue: true, description: 'Deploy after tests and scanning')
+  }
+  stages {
+    stage('Checkout') {
+      steps {
+        deleteDir()
+        checkout scm
+        script {
+          env.AWS_REGION = params.REGION.trim()
+          env.CLUSTER = params.CLUSTER_NAME.trim()
+          env.APP_URL = params.APPLICATION_URL.trim()
+          env.IMAGE_TAG = "${env.BUILD_NUMBER}-${sh(script:'git rev-parse --short HEAD',returnStdout:true).trim()}-${sh(script:'date +%s',returnStdout:true).trim()}"
+          if (!(env.CLUSTER ==~ /[a-z][a-z0-9-]{1,14}/)) { error('Invalid cluster name') }
+          if (params.DEPLOY && !(env.APP_URL ==~ /https?:\/\/[A-Za-z0-9.-]+(:[0-9]+)?\/?/)) { error('Enter the Terraform app_url output') }
+        }
+      }
+    }
+    stage('Test') {
+      steps {
+        sh 'docker run --rm -v "$WORKSPACE:/src:ro" -w /src node:22-bookworm-slim bash scripts/test.sh'
+      }
+    }
+    stage('Build, scan and push') {
+      steps { sh 'bash scripts/build-push.sh' }
+    }
+    stage('Deploy and verify') {
+      when { expression { params.DEPLOY } }
+      steps { sh 'bash scripts/deploy.sh' }
+    }
+  }
+  post {
+    always {
+      archiveArtifacts artifacts: 'reports/*.json', allowEmptyArchive: true
+      sh 'docker image prune -f || true'
+    }
+  }
+}

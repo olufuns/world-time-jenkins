@@ -1,0 +1,18 @@
+const colors=['#f6bd75','#75e5ce','#a5d88b','#c4a5ff'];
+const grid=document.querySelector('#clocks'),statusEl=document.querySelector('#status'),sync=document.querySelector('#sync');
+let cities=[],clockBase=0,clockStart=0,lastSync=0,profileOK=false,timeOK=false;
+function status(){const healthy=profileOK&&timeOK;statusEl.classList.toggle('bad',!healthy);statusEl.innerHTML=healthy?'<i></i> Services online':'<i></i> Reconnecting';}
+function buildClocks(){grid.replaceChildren();cities.forEach((city,i)=>{
+  const card=document.createElement('article');card.className='clock';card.style.setProperty('--city',colors[i]);
+  card.innerHTML='<div class="clock-top"><span class="flag"></span><span class="code"></span></div><div class="city"></div><div class="country"></div><div class="clock-face" aria-hidden="true"><span class="hand hour"></span><span class="hand minute"></span><span class="hand second"></span><span class="pin"></span></div><div class="digital">--:--:--</div><div class="date"></div><div class="clock-bottom"><span class="offset"></span><span class="period"></span></div>';
+  for(const [key,cls] of [['flag','flag'],['code','code'],['city','city'],['country','country']])card.querySelector('.'+cls).textContent=city[key];
+  const face=card.querySelector('.clock-face');for(let j=0;j<12;j++){const tick=document.createElement('span');tick.className='tick';tick.style.transform=`rotate(${j*30}deg) translateY(-40px)`;face.prepend(tick);}grid.append(card);
+});}
+function render(){if(!cities.length)return;const now=new Date(clockBase+performance.now()-clockStart);cities.forEach((c,i)=>{
+  const card=grid.children[i];const t=new Intl.DateTimeFormat('en-GB',{timeZone:c.zone,hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(now);const [h,m,s]=t.split(':').map(Number);
+  card.querySelector('.digital').textContent=t;card.querySelector('.date').textContent=new Intl.DateTimeFormat('en-GB',{timeZone:c.zone,dateStyle:'full'}).format(now);card.querySelector('.offset').textContent=new Intl.DateTimeFormat('en-GB',{timeZone:c.zone,timeZoneName:'shortOffset'}).formatToParts(now).find(p=>p.type==='timeZoneName').value;
+  card.querySelector('.period').textContent=h>=6&&h<18?'☀ Daytime':'☾ Nighttime';card.querySelector('.hour').style.transform=`translateX(-50%) rotate(${h*30+m/2}deg)`;card.querySelector('.minute').style.transform=`translateX(-50%) rotate(${m*6+s/10}deg)`;card.querySelector('.second').style.transform=`translateX(-50%) rotate(${s*6}deg)`;
+});if(lastSync)sync.textContent=(timeOK?'Synced ':'Offline · last sync ')+Math.floor((performance.now()-lastSync)/1000)+'s ago';}
+async function refreshTime(){try{const r=await fetch('/api/time',{cache:'no-store',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('time API');const d=await r.json();const rebuild=!cities.length;cities=d.cities;clockBase=Date.parse(d.generatedAt);clockStart=performance.now();lastSync=clockStart;if(rebuild)buildClocks();timeOK=true;render();}catch{timeOK=false;sync.textContent='Time service unavailable';}status();}
+async function refreshProfile(){try{const r=await fetch('/api/profile',{cache:'no-store',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('profile API');const d=await r.json();document.querySelector('#profile-name').textContent=d.name;document.querySelector('#profile-title').textContent=d.title;document.querySelector('#bio').textContent=d.bio;document.querySelector('#photo').src=d.photoUrl;document.querySelector('#photo-note').textContent=d.isPlaceholder?'Profile photo placeholder':'';profileOK=true;}catch{profileOK=false;}status();}
+refreshTime();refreshProfile();setInterval(render,250);setInterval(refreshTime,30000);setInterval(refreshProfile,60000);
